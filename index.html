@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pi Fee Optimizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://sdk.pi-network.net/v2/pi-sdk.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.7.77/Tone.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f001f;
+            overflow: hidden;
+        }
+        #background-canvas {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1;
+        }
+        .glass-panel {
+            background: rgba(25, 15, 45, 0.5); 
+            backdrop-filter: blur(40px); 
+            -webkit-backdrop-filter: blur(40px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.3s ease-out;
+            position: relative;
+        }
+        .aurora-text {
+            background: -webkit-linear-gradient(45deg, #8B5CF6, #EC4899, #3B82F6);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+        }
+        input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 24px; height: 24px; background: transparent; border: none; cursor: pointer; }
+        .pi-symbol { font-family: sans-serif; }
+        @keyframes pulse-glow {
+            0%, 100% { filter: drop-shadow(0 0 6px rgba(167, 139, 250, 0.5)); }
+            50% { filter: drop-shadow(0 0 16px rgba(221, 214, 254, 0.8)); }
+        }
+        .logo-animated { animation: pulse-glow 4s ease-in-out infinite; }
+        /* Interactive Slider Styles */
+        #jelly-thumb {
+            position: absolute;
+            top: -7px;
+            left: 0;
+            width: 24px;
+            height: 24px;
+            pointer-events: none;
+            z-index: 20;
+        }
+         #error-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.8);
+            color: white;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            padding: 2rem;
+            text-align: center;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen py-8 px-4 sm:px-6">
+    <canvas id="background-canvas"></canvas>
+
+    <div id="app-container">
+        <div id="interactive-container" class="w-full max-w-md mx-auto">
+            <div id="main-panel" class="glass-panel rounded-3xl shadow-2xl shadow-purple-500/20 flex flex-col max-h-[88vh]">
+                <div class="p-6 md:p-8 flex-shrink-0">
+                    <div class="flex items-center justify-between gap-4 mb-6">
+                        <div class="flex items-center gap-4">
+                             <svg width="50" height="50" viewBox="0 0 100 100" class="logo-animated flex-shrink-0">
+                                <defs>
+                                    <linearGradient id="crystalGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                                        <stop offset="0%" style="stop-color:#a78bfa;" /><stop offset="50%" style="stop-color:#EC4899;" /><stop offset="100%" style="stop-color:#7c3aed;" />
+                                    </linearGradient>
+                                </defs>
+                                <circle cx="50" cy="50" r="48" fill="url(#crystalGradient)" stroke="#ddd6fe" stroke-width="2"/>
+                                <path d="M35 30 C50 40, 50 60, 65 70" stroke="white" stroke-width="8" fill="none" stroke-linecap="round"/>
+                            </svg>
+                            <h1 class="text-xl font-bold text-white">Pi Fee Optimizer</h1>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="flex-grow overflow-y-auto px-6 md:px-8 pb-6">
+                    <!-- Main Content -->
+                    <div id="calculator-view">
+                        <div class="mb-6"><label for="amount" class="block text-sm font-medium text-purple-200 mb-2">Transaction Amount (<span class="pi-symbol">π</span>)</label><div class="relative"><div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-purple-300"><span class="pi-symbol">π</span></div><input type="number" id="amount" class="w-full bg-purple-900/30 border border-purple-600/50 text-white text-lg rounded-xl focus:ring-purple-500 focus:border-purple-500 block pl-10 p-3 transition" placeholder="e.g., 100"></div></div>
+                        <div class="mb-12 relative" id="urgency-container">
+                            <label for="urgency" class="block text-sm font-medium text-purple-200 mb-2">Transaction Urgency</label>
+                            <div class="relative h-2 mt-4">
+                                <input id="urgency" type="range" min="1" max="100" value="50" class="absolute w-full h-2 bg-purple-900/50 rounded-lg appearance-none cursor-pointer z-10">
+                                <svg id="jelly-thumb" viewBox="0 0 24 24">
+                                    <path id="jelly-path" d="M12,2 C17.5,2 22,6.5 22,12 C22,17.5 17.5,22 12,22 C6.5,22 2,17.5 2,12 C2,6.5 6.5,2 12,2 Z" fill="#fff" stroke="#8B5CF6" stroke-width="2"/>
+                                </svg>
+                            </div>
+                            <div class="flex justify-between text-xs text-purple-300 mt-2"><span>Economy</span><span>Standard</span><span>Priority</span></div>
+                        </div>
+                        <div class="bg-black/20 rounded-2xl p-6 text-center mb-6"><p class="text-purple-300 text-sm mb-2">Estimated Transaction Fee</p><div class="flex items-center justify-center"><span id="fee-result" class="text-4xl md:text-5xl font-bold aurora-text">0.0105</span><span class="text-2xl font-medium text-purple-300 ml-2 pi-symbol">π</span></div></div>
+                        <div id="analytics-section" class="bg-black/20 rounded-2xl p-4 mb-6 relative">
+                            <p class="text-purple-300 text-sm mb-1 text-center font-semibold">Live Network Insights</p>
+                            <div class="flex items-center justify-center text-sm text-purple-200 mb-3"><span id="status-dot" class="w-2 h-2 rounded-full mr-2 bg-green-400"></span>Current Status: <span id="congestion-level" class="font-bold ml-1">Low</span></div>
+                            <div class="relative h-40 -mx-4"><canvas id="congestionChart"></canvas></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="text-center mt-4 text-purple-400/70 text-xs px-4 space-y-1"><p>This is an independent, third-party application and is not affiliated with, endorsed, or sponsored by the Pi Core Team.</p></div>
+        </div>
+    </div>
+    
+    <script>
+        try {
+            document.addEventListener('DOMContentLoaded', () => {
+                const dom = {
+                    mainPanel: document.getElementById('main-panel'),
+                    congestionChartCanvas: document.getElementById('congestionChart'),
+                    interactiveContainer: document.getElementById('interactive-container'),
+                    amountInput: document.getElementById('amount'),
+                    urgencySlider: document.getElementById('urgency'),
+                    urgencyContainer: document.getElementById('urgency-container'),
+                    feeResult: document.getElementById('fee-result'),
+                    statusDot: document.getElementById('status-dot'),
+                    congestionLevel: document.getElementById('congestion-level'),
+                    backgroundCanvas: document.getElementById('background-canvas'),
+                    jellyThumb: document.getElementById('jelly-thumb'),
+                    jellyPath: document.getElementById('jelly-path'),
+                };
+
+                let state = {
+                    congestionLevel: 'Low',
+                };
+
+                let scene, camera, renderer, particles;
+                
+                function createCircleTexture() {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 32;
+                    canvas.height = 32;
+                    const context = canvas.getContext('2d');
+                    context.beginPath();
+                    context.arc(16, 16, 15, 0, 2 * Math.PI);
+                    context.fillStyle = 'white';
+                    context.fill();
+                    return new THREE.CanvasTexture(canvas);
+                }
+
+                function init3DBackground() {
+                    scene = new THREE.Scene();
+                    camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+                    renderer = new THREE.WebGLRenderer({ canvas: dom.backgroundCanvas, alpha: true });
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                    
+                    const particleCount = 5000;
+                    const particlePositions = new Float32Array(particleCount * 3);
+                    const colors = new Float32Array(particleCount * 3);
+                    const purple = new THREE.Color(0x8B5CF6);
+                    const pink = new THREE.Color(0xEC4899);
+
+                    for (let i = 0; i < particleCount * 3; i++) {
+                        particlePositions[i] = (Math.random() - 0.5) * 10;
+                        const mixedColor = purple.clone().lerp(pink, Math.random());
+                        colors[i * 3] = mixedColor.r;
+                        colors[i * 3 + 1] = mixedColor.g;
+                        colors[i * 3 + 2] = mixedColor.b;
+                    }
+
+                    const particlesGeometry = new THREE.BufferGeometry();
+                    particlesGeometry.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+                    particlesGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+                    
+                    const circleTexture = createCircleTexture();
+                    const particlesMaterial = new THREE.PointsMaterial({ 
+                        size: 0.03, 
+                        map: circleTexture,
+                        vertexColors: true, 
+                        blending: THREE.AdditiveBlending, 
+                        transparent: true, 
+                        opacity: 0.9,
+                        depthWrite: false,
+                    });
+                    particles = new THREE.Points(particlesGeometry, particlesMaterial);
+                    scene.add(particles);
+                    camera.position.z = 5;
+
+                    animate3D();
+                }
+
+                function animate3D() {
+                    requestAnimationFrame(animate3D);
+                    particles.rotation.x += 0.0001;
+                    particles.rotation.y += 0.0002;
+                    renderer.render(scene, camera);
+                }
+
+                window.addEventListener('resize', () => {
+                    if(camera && renderer) {
+                        camera.aspect = window.innerWidth / window.innerHeight;
+                        camera.updateProjectionMatrix();
+                        renderer.setSize(window.innerWidth, window.innerHeight);
+                    }
+                });
+
+                let congestionChart;
+                
+                function initCongestionChart() {
+                    const ctx = dom.congestionChartCanvas.getContext('2d');
+                    const gradient = ctx.createLinearGradient(0, 0, 0, 160);
+                    gradient.addColorStop(0, 'rgba(139, 92, 246, 0.5)');
+                    gradient.addColorStop(1, 'rgba(139, 92, 246, 0)');
+
+                    const dataPoints = 20;
+                    const initialData = Array(dataPoints).fill(30);
+                    const pointRadii = Array(dataPoints - 1).fill(0);
+                    pointRadii.push(4);
+
+                    congestionChart = new Chart(ctx, {
+                        type: 'line',
+                        data: {
+                            labels: Array(dataPoints).fill(''),
+                            datasets: [{
+                                label: 'Network Congestion',
+                                data: initialData,
+                                backgroundColor: gradient,
+                                borderColor: '#a78bfa',
+                                borderWidth: 2,
+                                pointRadius: pointRadii,
+                                pointBackgroundColor: '#fff',
+                                pointBorderColor: '#a78bfa',
+                                tension: 0,
+                                fill: true,
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            scales: { y: { display: false, min: 0, max: 100 }, x: { display: false } },
+                            plugins: { legend: { display: false }, tooltip: { enabled: false } },
+                            animation: {
+                                duration: 200,
+                            }
+                        }
+                    });
+                }
+                
+                function updateSliderPositions() {
+                    const slider = dom.urgencySlider;
+                    const thumb = dom.jellyThumb;
+
+                    const value = slider.value;
+                    const min = slider.min || 0;
+                    const max = slider.max || 100;
+                    const progress = (value - min) / (max - min);
+                    
+                    const sliderWidth = slider.getBoundingClientRect().width;
+                    const thumbWidth = 24;
+                    thumb.style.transform = `translateX(${(sliderWidth - thumbWidth) * progress}px)`;
+                }
+
+                function calculateFee() {
+                    const amount = parseFloat(dom.amountInput.value) || 0;
+                    const urgency = parseInt(dom.urgencySlider.value);
+                    const congestionFactor = { 'Low': 1, 'Medium': 1.5, 'High': 2.5 }[state.congestionLevel] || 1;
+                    const baseFee = 0.01;
+                    const amountFee = amount * 0.0001;
+                    const urgencyFee = (urgency / 100) * 0.005;
+                    const totalFee = (baseFee + amountFee + urgencyFee) * congestionFactor;
+                    dom.feeResult.textContent = totalFee.toFixed(4);
+                }
+                
+                function simulateNetwork() {
+                    setInterval(() => {
+                        const rand = Math.random();
+                        if (rand < 0.1) state.congestionLevel = 'High';
+                        else if (rand < 0.3) state.congestionLevel = 'Medium';
+                        else state.congestionLevel = 'Low';
+                        dom.congestionLevel.textContent = state.congestionLevel;
+                        const color = { 'Low': 'bg-green-400', 'Medium': 'bg-yellow-400', 'High': 'bg-red-400' }[state.congestionLevel];
+                        dom.statusDot.className = `w-2 h-2 rounded-full mr-2 ${color}`;
+                        calculateFee();
+
+                        const newPoint = Math.random() * 20 + { 'Low': 10, 'Medium': 40, 'High': 70 }[state.congestionLevel];
+                        const dataset = congestionChart.data.datasets[0];
+                        dataset.data.push(newPoint);
+                        dataset.data.shift();
+                        
+                        dataset.pointRadius = Array(dataset.data.length - 1).fill(0);
+                        dataset.pointRadius.push(4);
+
+                        congestionChart.update();
+
+                    }, 1500);
+                }
+                
+                function addEventListeners() {
+                    dom.urgencySlider.addEventListener('input', () => {
+                        calculateFee();
+                        updateSliderPositions();
+                    });
+                    
+                    dom.amountInput.addEventListener('input', () => {
+                        calculateFee();
+                    });
+                }
+
+                function init() {
+                    init3DBackground();
+                    initCongestionChart();
+                    addEventListeners();
+                    
+                    simulateNetwork();
+                    calculateFee();
+                    updateSliderPositions();
+                    
+                    console.log("Pi Fee Optimizer (Final Version) Initialized");
+                }
+
+                init();
+            });
+        } catch (e) {
+            document.body.innerHTML = `<div id="error-overlay">
+                <h2 class="text-2xl font-bold mb-4">Oops! Something went wrong.</h2>
+                <p class="mb-4">The application failed to start. Please try refreshing the page.</p>
+                <pre class="bg-gray-800 p-4 rounded-lg text-left text-sm">${e.stack}</pre>
+            </div>`;
+            console.error("Application failed to initialize:", e);
+        }
+    </script>
+</body>
+</html>
